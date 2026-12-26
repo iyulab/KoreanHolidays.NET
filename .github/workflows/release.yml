@@ -4,12 +4,18 @@ on:
   push:
     tags: ['v*.*.*']
 
-permissions:
-  contents: write # GitHub Release 생성
+# Nothing by default; every job below asks for what it needs.
+permissions: {}
 
+# The push to nuget.org is not made here. This workflow builds, tests and packs, uploads the packages as an artifact and asks the
+# organization's central publisher (iyulab/nuget-publish) to push them; that repository holds the only trusted-publishing policy
+# and checks this repository, this workflow file and the package ids against an allowlist. No NuGet credential lives here.
 jobs:
-  release:
+  pack:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
 
@@ -21,17 +27,16 @@ jobs:
             9.0.x
             10.0.x
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Derive version from tag
         id: ver
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      # Checked before publishing: a published version cannot be taken back, a missing changelog section can be added.
+      - name: Check the CHANGELOG section
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          grep -qF "## [$VERSION]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
 
       - name: Restore
         run: dotnet restore --locked-mode
@@ -49,15 +54,49 @@ jobs:
           -p:Version=${{ steps.ver.outputs.version }}
           -o artifacts
 
-      - name: Push to NuGet
-        run: >
-          dotnet nuget push "artifacts/*.nupkg"
-          --api-key ${{ secrets.NUGET_API_KEY }}
-          --source https://api.nuget.org/v3/index.json
-          --skip-duplicate
+      # Only .nupkg and .snupkg files: the central publisher refuses an artifact that holds anything else.
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  # Succeeds only when the packages are on nuget.org.
+  publish:
+    needs: pack
+    uses: iyulab/nuget-publish/.github/workflows/request.yml@7ee6ab6d3b22152714e9318c5c79ba4ab44854ff # main
+    permissions: {}
+    secrets: inherit
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # GitHub Release 생성
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: artifacts
+
+      # Release notes = this version's CHANGELOG.md section. Every iyulab publish workflow carries this awk program
+      # verbatim; change it in all of them or in none.
+      - name: Release notes (this version's CHANGELOG section)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '/^## /{if(p)exit;h=$0;sub(/^## +\[?v?/,"",h);c=substr(h,length(v)+1,1);if(index(h,v)==1&&(c==""||c=="]"||c==" "||c=="\t")){p=1;next}}p&&(n||$0!~/^[ \t]*$/){l[++n]=$0}END{while(n&&(l[n]~/^[ \t]*$/||l[n]~/^---+$/))n--;for(i=1;i<=n;i++)print l[i]}' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:
+          body_path: release-notes.md
           files: artifacts/*.nupkg
-          generate_release_notes: true
