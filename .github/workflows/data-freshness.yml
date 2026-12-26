@@ -1,0 +1,32 @@
+name: Data freshness
+
+# 내장 데이터가 원본과 달라지면 실패한다 — 새 연도의 월력요항이나 임시공휴일이 원본에 올라왔다는 뜻이다.
+on:
+  schedule:
+    - cron: '17 0 * * 1' # 매주 월요일 09:17 KST
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare with upstream
+        run: bash tools/sync-upstream.sh --check
+
+  # GitHub는 60일 동안 활동이 없는 공개 저장소의 예약 워크플로를 끈다. 다시 켜기 호출로 그 기한을 되돌린다.
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/data-freshness.yml/enable"
