@@ -9,21 +9,21 @@ public class DataIntegrityTests
     [Fact]
     public void Store_HasExpectedTotalEntries()
     {
-        Assert.Equal(168, HolidayStore.AllSorted.Length);
+        Assert.Equal(192, HolidayStore.AllSorted.Length);
     }
 
     [Fact]
     public void Store_HasExpectedSubstituteCount()
     {
         int subs = HolidayStore.AllSorted.Count(h => h.IsSubstitute);
-        Assert.Equal(20, subs);
+        Assert.Equal(27, subs);
     }
 
     [Fact]
-    public void Store_YearRangeIs2018To2026()
+    public void Store_YearRangeIs2018To2027()
     {
         Assert.Equal(2018, HolidayStore.MinYear);
-        Assert.Equal(2026, HolidayStore.MaxYear);
+        Assert.Equal(2027, HolidayStore.MaxYear);
     }
 
     [Fact]

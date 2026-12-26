@@ -9,14 +9,14 @@ public class KHolidaysTests
     public void MinMaxYear_MatchData()
     {
         Assert.Equal(2018, KHolidays.MinYear);
-        Assert.Equal(2026, KHolidays.MaxYear);
+        Assert.Equal(2027, KHolidays.MaxYear);
     }
 
     [Theory]
     [InlineData(2017, false)]
     [InlineData(2018, true)]
-    [InlineData(2026, true)]
-    [InlineData(2027, false)]
+    [InlineData(2027, true)]
+    [InlineData(2028, false)]
     public void IsSupportedYear_ChecksRange(int year, bool expected)
     {
         Assert.Equal(expected, KHolidays.IsSupportedYear(year));
@@ -140,5 +140,24 @@ public class KHolidaysTests
         Assert.True(KHolidays.IsPublicHoliday(new DateOnly(2026, 7, 17)));
         Assert.Equal("노동절", KHolidays.GetHolidays(new DateOnly(2026, 5, 1)).Single().Name);
         Assert.Equal("제헌절", KHolidays.GetHolidays(new DateOnly(2026, 7, 17)).Single().Name);
+    }
+
+    [Fact]
+    public void Holidays2027_AreAvailableAcrossYearBoundary()
+    {
+        var list = KHolidays.GetHolidaysInRange(new DateOnly(2026, 12, 25), new DateOnly(2027, 1, 1));
+        Assert.Equal([new DateOnly(2026, 12, 25), new DateOnly(2027, 1, 1)], list.Select(h => h.Date));
+        Assert.False(KHolidays.IsPublicHoliday(new DateOnly(2027, 1, 2)));
+
+        var sub = KHolidays.GetHolidays(new DateOnly(2027, 2, 9)).Single();
+        Assert.True(sub.IsSubstitute);
+        Assert.Equal("설날", sub.SubstituteFor);
+    }
+
+    [Fact]
+    public void MarchFirstName_IsTheSameInEveryYear()
+    {
+        for (int year = KHolidays.MinYear; year <= KHolidays.MaxYear; year++)
+            Assert.Equal("3·1절", KHolidays.GetHolidays(new DateOnly(year, 3, 1)).Single().Name);
     }
 }
